@@ -1,0 +1,275 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\definecolor{primary}{RGB}{25,65,120}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=primary,
+  citecolor=primary,
+  urlcolor=primary
+}
+
+\setlength{\parskip}{6pt plus 2pt minus 1pt}
+\setlength{\parindent}{0pt}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\DeclareMathOperator{\shift}{shift}
+\DeclareMathOperator{\step}{step}
+\DeclareMathOperator{\exitv}{exit}
+
+\title{\textbf{An Elementary $+1$ Lower Bound Improvement for Superpermutations via Spanning Forest Covering and $3$-Loop Monodromy Rigidity}}
+\author{Hyeondam Min}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Let $s(n)$ denote the minimum length of a superpermutation on $n$ symbols---a string containing every permutation in $S_n$ as a contiguous substring. The celebrated anonymous 2011 lower bound, formalized by Houston, Pantone, and Vatter, establishes $s(n) \ge n! + (n-1)! + (n-2)! + n - 3$ for all $n \ge 2$. We present a self-contained combinatorial argument showing that for every $n \ge 5$,
+\[
+  s(n) \ge n! + (n-1)! + (n-2)! + n - 2.
+\]
+The proof combines two ingredients: (i) a spanning forest covering inequality showing that breaking any $1$-cycle into $s_C$ segments touches at most $s_C$ distinct $2$-loops all sharing $C$, which forces a strict integer excess penalty whenever $K \ge 1$; and (ii) a $3$-loop monodromy rigidity lemma showing that when all $1$-cycles and $2$-loops remain intact, five of the six weight-$3$ exits from any $2$-loop collide with that $2$-loop, while the unique disjoint weight-$3$ transition traps the path inside a closed $3$-loop of length $n-2$. For $n=5$ this matches the exact optimum $s(5)=153$; for $n=6$ it recovers Houston's $s(6) \ge 868$ bound without computer search. We also summarize a companion Lean~4 core formalization of the algebraic and combinatorial lemmas.
+\end{abstract}
+
+\section{Introduction and Preliminaries}
+
+A \emph{superpermutation} on $[n] = \{0, 1, \dots, n-1\}$ is a finite string over $[n]$ that contains every permutation $\pi \in S_n$ as a contiguous substring of length $n$. Let $s(n)$ denote the minimum length of a superpermutation on $n$ symbols. Exact values are known for $1 \le n \le 5$: $s(1)=1$, $s(2)=3$, $s(3)=9$, $s(4)=33$, and $s(5)=153$~\cite{johnston2013,oeisA180632}. For $n=6$, Houston~\cite{houston2014} disproved the conjectured formula $\sum_{k=1}^n k!$ by constructing a superpermutation of length $872 < 873$.
+
+On the lower bound side, the anonymous 2011 proof from 4chan, formalized by Houston, Pantone, and Vatter~\cite{hpv2018} and later presented in detail by Engen and Vatter~\cite{engenvatter2021}, proved that for all $n \ge 2$,
+\begin{equation}\label{eq:hpv}
+  s(n) \ge n! + (n-1)! + (n-2)! + n - 3.
+\end{equation}
+Notice that~\eqref{eq:hpv} is tight for $n=3$ ($9$) and $n=4$ ($33$), but falls short by $1$ at $n=5$ ($152$ vs.\ $153$) and yields $867$ at $n=6$ and $5884$ at $n=7$.
+
+As noted by Engen and Vatter~\cite{engenvatter2021}, Robin Houston previously observed (in the \emph{Superpermutators} discussion group) that~\eqref{eq:hpv} can be increased by~$1$, and further computer-assisted and general lower-bound refinements have since been developed in the community. The contribution of this note is a short, completely self-contained, computer-free combinatorial proof of the $+1$ improvement $s(n) \ge n! + (n-1)! + (n-2)! + n - 2$ for all $n \ge 5$, together with a Lean~4 formalization of its core algebraic and combinatorial lemmas and a structural obstruction for $n=7$ (Remark~\ref{rem:n7}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Comparison of the classical bound~\eqref{eq:hpv}, Theorem~\ref{thm:main}, the intact-$2$-loop bound (Corollary~\ref{cor:intact}), and known upper bounds. For $n=7$, the fact that $5907 > 5905$ implies that no optimal $7$-superpermutation can have all $2$-loops intact (see Remark~\ref{rem:n7}).}
+\label{tab:bounds}
+\begin{tabularx}{\linewidth}{lXXXX}
+\toprule
+$n$ & Classical LB~\eqref{eq:hpv} & Theorem~\ref{thm:main} & Intact-$2$-Loop LB & Known Upper Bound \\
+\midrule
+$4$ & $33$ & --- ($n \ge 5$) & $33$ & $33$ (exact) \\
+$5$ & $152$ & $153$ & $153$ & $153$ (exact) \\
+$6$ & $867$ & $868$ & $872$ & $872$~\cite{houston2014} \\
+$7$ & $5884$ & $5885$ & $5907$ & $5905$~\cite{oeisA180632} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Weighted Permutation Graph and Excess Decomposition}
+
+Let $G_n$ be the complete weighted directed graph on vertex set $S_n$, where the weight $w(\pi \to \sigma) \in \{1, \dots, n\}$ for $\pi \ne \sigma$ is the smallest $k \ge 1$ such that the suffix of $\pi$ of length $n-k$ equals the prefix of $\sigma$ of length $n-k$. Given any superpermutation $W$ of length $L$, ordering the $n!$ permutations by their first appearance in $W$ yields a Hamiltonian path $P = (\pi_1, \pi_2, \dots, \pi_{n!})$ in $G_n$ satisfying
+\[
+  L \ge n + \sum_{t=1}^{n!-1} w(\pi_t \to \pi_{t+1}) = n! + n - 1 + E(P),
+\]
+where $E(P) \coloneqq \sum_{e \in P} (w(e) - 1)$ is the \emph{total excess} of $P$.
+
+For $n \ge 2$ and $\pi = (a_0, a_1, \dots, a_{n-1}) \in S_n$, define:
+\begin{align*}
+  \shift_1(\pi) &= (a_1, a_2, \dots, a_{n-1}, a_0), \\
+  \shift_2(\pi) &= (a_2, \dots, a_{n-1}, a_1, a_0), \\
+  \step_2(\pi) &= (a_1, \dots, a_{n-2}, a_0, a_{n-1}).
+\end{align*}
+The orbits of $\shift_1$ partition $S_n$ into $(n-1)!$ disjoint directed cycles of length $n$, called \emph{$1$-cycles}. Every vertex $\pi$ has a unique outgoing weight-$1$ edge $\pi \to \shift_1(\pi)$. For $n \ge 3$, every vertex $\pi$ also has exactly two outgoing weight-$2$ edges: the \emph{trivial} weight-$2$ edge $\pi \to \shift_1^2(\pi)$ (which stays inside the same $1$-cycle) and the \emph{nontrivial} weight-$2$ edge $\pi \to \shift_2(\pi)$ (which moves to a distinct $1$-cycle, since $(a_0, a_1, a_2)$ and $(a_1, a_0, a_2)$ have opposite cyclic orientations).
+
+The map $\step_2$ cyclically shifts the first $n-1$ coordinates while fixing the last coordinate $x = a_{n-1}$. Its orbits on $S_n$ have size $n-1$; for any $v = (a_0, \dots, a_{n-2}, x) \in S_n$, the set $L(v)$ of $n-1$ distinct $1$-cycles containing the vertices of the $\step_2$-orbit of $v$ is called a \emph{$2$-loop}. Equivalently, a $1$-cycle $C$ belongs to $L(v)$ if and only if deleting $x$ from the cyclic order of $C$ yields the cyclic order $(a_0, \dots, a_{n-2})$. Note that $L(\step_2(v)) = L(v)$. For any nontrivial weight-$2$ edge $e = (u \to v)$ (so $v = \shift_2(u)$), we define its associated $2$-loop by $L(e) \coloneqq L(v)$.
+
+Now fix $n \ge 3$ and a Hamiltonian path $P$ in $G_n$. Removing all edges of weight $\ge 2$ decomposes $P$ into $m$ maximal contiguous segments of weight-$1$ edges. Because $P$ is acyclic and visits every vertex of each $1$-cycle $C$ exactly once, $C$ is partitioned into $s_C \ge 1$ such segments, so
+\[
+  m = \sum_{C} s_C = (n-1)! + K, \qquad K \coloneqq \sum_{C} (s_C - 1) \ge 0.
+\]
+We call $C$ \emph{intact} if $s_C = 1$ and \emph{broken} if $s_C \ge 2$. Let $b_w$ be the number of edges of weight $w$ in $P$. Removing all edges of weight $\ge 3$ splits $P$ into $c = 1 + \sum_{w \ge 3} b_w$ maximal subpaths (called \emph{weight-$2$ components}) $P_1, \dots, P_c$. Since $\sum_{w \ge 2} b_w = m - 1 = (n-1)! - 1 + K$, the total excess satisfies the exact identity
+\begin{equation}\label{eq:excess}
+  E(P) = (m-1) + \sum_{w \ge 3} (w-2)b_w = (n-1)! - 2 + (c + K) + \sum_{w \ge 4} (w-3)b_w.
+\end{equation}
+
+\section{Broken \texorpdfstring{$1$}{1}-Cycles and the \texorpdfstring{$2$}{2}-Loop Coupling Identity}
+
+\begin{lemma}[Exact $2$-Loop Coupling]\label{lem:shift2}
+For every $n \ge 2$ and every $\pi = (a_0, a_1, \dots, a_{n-1}) \in S_n$,
+\[
+  \shift_2(\pi) = \step_2(\shift_1(\pi)).
+\]
+Consequently, for every $n \ge 3$, every nontrivial weight-$2$ edge $e = (u \to \shift_2(u))$ satisfies $L(e) = L(\shift_1(u))$ and therefore contains both the $1$-cycle of $u$ and the $1$-cycle of $\shift_2(u)$. Moreover, if a $1$-cycle $C$ is partitioned by $P$ into $s_C$ maximal weight-$1$ segments $[a_1, b_1], \dots, [a_{s_C}, b_{s_C}]$ ordered cyclically around $C$, then the set of all $2$-loops $L(e)$ of nontrivial weight-$2$ edges $e \in P$ entering or leaving $C$ is a subset of $\{L(a_1), \dots, L(a_{s_C})\}$, has cardinality at most $s_C$, and every $2$-loop in this set contains $C$.
+\end{lemma}
+
+\begin{proof}
+Directly from the definitions,
+\[
+  \step_2(\shift_1(a_0, a_1, a_2, \dots, a_{n-1})) = \step_2(a_1, a_2, \dots, a_{n-1}, a_0) = (a_2, \dots, a_{n-1}, a_1, a_0) = \shift_2(\pi).
+\]
+Hence, for $n \ge 3$ and $e = (u \to \shift_2(u))$, we have $L(e) = L(\shift_2(u)) = L(\step_2(\shift_1(u))) = L(\shift_1(u))$, which contains the $1$-cycle of $\shift_1(u)$ (i.e., the $1$-cycle of $u$) as well as the $1$-cycle of $\shift_2(u)$.
+
+Because $P$ is acyclic and visits every vertex of the directed $n$-cycle $C$ exactly once, removing the $s_C \ge 1$ edges of $C$ not used in $P$ partitions $C$ into $s_C$ contiguous arcs $[a_1, b_1], \dots, [a_{s_C}, b_{s_C}]$ satisfying $\shift_1(b_i) = a_{i+1}$ (indices modulo $s_C$). Any nontrivial weight-$2$ edge $e$ entering $C$ must land at some segment start $a_i$ and therefore has $L(e) = L(a_i)$. Any nontrivial weight-$2$ edge $e$ leaving $C$ must depart from some segment end $b_i$ and land at $\shift_2(b_i) = \step_2(\shift_1(b_i)) = \step_2(a_{i+1})$, so $L(e) = L(\step_2(a_{i+1})) = L(a_{i+1})$. Since $a_i \in C$, each $L(a_i)$ contains $C$.
+\end{proof}
+
+\section{Spanning Forest Covering Inequality}
+
+\begin{lemma}[Spanning Forest Covering Bound]\label{lem:forest}
+For any Hamiltonian path $P$ in $G_n$ ($n \ge 3$) with $c$ weight-$2$ components and $K = \sum_C (s_C - 1)$ total $1$-cycle breaks,
+\begin{equation}\label{eq:covering}
+  (n-1)! \le c(n-1) + K(n-2).
+\end{equation}
+In particular, $c + K \ge (n-2)!$, and whenever $K \ge 1$,
+\begin{equation}\label{eq:broken_strict}
+  c + K \ge (n-2)! + 1.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $\mathcal{L}$ be the set of all distinct $2$-loops $L(e)$ appearing on nontrivial weight-$2$ edges $e \in P$. If a weight-$2$ component $P_i$ contains no nontrivial weight-$2$ edges (so all vertices of $P_i$ lie in a single $1$-cycle $C$), choose one segment start $a$ of $P_i$ and include $L(a)$ in $\mathcal{L}$. We claim that every $1$-cycle $C$ of $S_n$ belongs to at least one $2$-loop in $\mathcal{L}$. Indeed, pick any component $P_i$ that visits $C$. If $P_i$ contains no nontrivial weight-$2$ edges, then all vertices of $P_i$ lie in $C$ and its chosen $L(a) \in \mathcal{L}$ contains $C$. Otherwise $P_i$ contains a nontrivial weight-$2$ edge and therefore visits at least two distinct $1$-cycles; since weight-$1$ and trivial weight-$2$ edges cannot leave a $1$-cycle, $P_i$ must enter or leave $C$ via some nontrivial weight-$2$ edge $e$, and $C \in L(e) \in \mathcal{L}$ by Lemma~\ref{lem:shift2}.
+
+Construct an auxiliary multigraph $H$ on vertex set $\mathcal{L}$ as follows: for each broken $1$-cycle $C$ ($s_C \ge 2$), let $\mathcal{L}_C \subseteq \mathcal{L}$ be the subset of $2$-loops in $\mathcal{L}$ incident to $C$ (via nontrivial weight-$2$ edges entering or leaving $C$, or via an isolated component choice $L(a)$ with $a \in C$). Since every isolated component choice $L(a)$ uses a segment start $a \in \{a_1, \dots, a_{s_C}\}$, Lemma~\ref{lem:shift2} implies $\mathcal{L}_C \subseteq \{L(a_1), \dots, L(a_{s_C})\}$, so $|\mathcal{L}_C| \le s_C$ and $C \in L$ for all $L \in \mathcal{L}_C$. Whenever $|\mathcal{L}_C| \ge 2$, add a spanning star on $\mathcal{L}_C$ with $|\mathcal{L}_C| - 1 \le s_C - 1$ edges, labeling each such edge by $C$.
+
+Then $|E(H)| \le \sum_{C} (s_C - 1) = K$. Moreover, tracing any weight-$2$ component $P_i$ from start to end:
+\begin{itemize}
+  \item traversing an intact $1$-cycle $C$ ($s_C = 1$) enters at $a$ and exits at $b = \shift_1^{-1}(a)$ with no trivial weight-$2$ edges, so by Lemma~\ref{lem:shift2} the incoming and outgoing nontrivial weight-$2$ edges both have $2$-loop $L(a) = L(\step_2(a))$ (the same vertex of $H$);
+  \item traversing a broken $1$-cycle $C$ (even across trivial weight-$2$ edges inside $C$) stays within $\mathcal{L}_C$, which is connected in $H$.
+\end{itemize}
+Thus every component $P_i$ visits vertices in a single connected component of $H$. Since every vertex of $H$ is visited by some $P_i$, the number $q$ of connected components of $H$ satisfies $q \le c$.
+
+Let $F \subseteq H$ be a spanning forest of $H$ with $q$ trees and $e = |E(F)| \le |E(H)| \le K$ edges. Ordering the vertices of each tree of $F$ by breadth-first search from its root, the root $2$-loop contributes $n-1$ $1$-cycles, while each non-root $2$-loop $L$ is attached to its parent $L'$ by an edge labeled with some broken $1$-cycle $C \in L \cap L'$ already counted in the union, and hence adds at most $n-2$ new $1$-cycles. Summing over all $q$ trees gives
+\[
+  (n-1)! \le \left|\bigcup_{L \in \mathcal{L}} L\right| \le q(n-1) + e(n-2) \le c(n-1) + K(n-2).
+\]
+Dividing by $n-1$ yields $c + K \ge (n-2)! + \frac{K}{n-1}$. Since $c + K$ is an integer, $c + K \ge (n-2)!$ always, and $K \ge 1$ forces $c + K \ge (n-2)! + 1$.
+\end{proof}
+
+\section{\texorpdfstring{$3$}{3}-Loop Monodromy Rigidity}
+
+Suppose $K = 0$ and $c = (n-2)!$. Since $K = 0$, every $1$-cycle is intact (so $P$ contains no trivial weight-$2$ edges) and the auxiliary multigraph $H$ in Lemma~\ref{lem:forest} has no edges ($e = 0$), giving $q = |\mathcal{L}| \le c = (n-2)!$. Substituting into the covering chain of Lemma~\ref{lem:forest} yields
+\[
+  (n-1)! \le \left|\bigcup_{L \in \mathcal{L}} L\right| \le q(n-1) \le c(n-1) = (n-1)!,
+\]
+so equality holds throughout. Consequently, $q = c = (n-2)!$, the $(n-2)!$ $2$-loops in $\mathcal{L}$ are pairwise disjoint and partition all $(n-1)!$ $1$-cycles, and each weight-$2$ component $P_i$ bijectively traverses all $n-1$ intact $1$-cycles of a single $2$-loop $L(v_i)$.
+
+\begin{lemma}[$3$-Loop Monodromy Rigidity]\label{lem:3loop}
+Let $n \ge 4$ and let $v = (a_0, a_1, \dots, a_{n-3}, a_{n-2}, x) \in S_n$ be the entry vertex of an intact $2$-loop $L(v)$. Traversing $L(v)$ completely exits at
+\[
+  \exitv(v) = (x, a_{n-2}, a_0, a_1, \dots, a_{n-3}).
+\]
+Among the six vertices $u = (a_1, \dots, a_{n-3}, p, q, r)$ at weight-$3$ distance from $\exitv(v)$ (where $(p,q,r)$ ranges over all permutations of $\{x, a_{n-2}, a_0\}$):
+\begin{enumerate}
+  \item For all five permutations $(p,q,r) \ne (a_0, a_{n-2}, x)$, the $2$-loop $L(u)$ intersects $L(v)$ in at least one $1$-cycle.
+  \item The unique disjoint weight-$3$ transition is
+  \[
+    \step_3(v) \coloneqq (a_1, \dots, a_{n-3}, a_0, a_{n-2}, x),
+  \]
+  which fixes $(a_{n-2}, x)$ and cyclically rotates the prefix $(a_0, a_1, \dots, a_{n-3})$ of length $n-2$, so $\step_3^{n-2}(v) = v$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Entering $L(v)$ at $v_0 = v$, each intact $1$-cycle entered at $v_k$ is traversed completely to $\shift_1^{-1}(v_k)$ and then exited via the nontrivial weight-$2$ edge to $\shift_2(\shift_1^{-1}(v_k)) = \step_2(v_k) = v_{k+1}$ by Lemma~\ref{lem:shift2}. Thus the final ($k = n-2$) $1$-cycle of $L(v)$ is entered at
+\[
+  v_{n-2} = \step_2^{n-2}(v) = \step_2^{-1}(v) = (a_{n-2}, a_0, a_1, \dots, a_{n-3}, x)
+\]
+and exited at $\shift_1^{-1}(v_{n-2}) = (x, a_{n-2}, a_0, a_1, \dots, a_{n-3}) = \exitv(v)$.
+
+Write $\mathrm{mid} = (a_1, \dots, a_{n-3})$. Since $n \ge 4$, the suffix $\mathrm{mid}$ of $\exitv(v)$ of length $n-3$ is nonempty and begins with $a_1 \notin \{x, a_{n-2}, a_0\}$, so none of the six permutations $u = (\mathrm{mid}, p, q, r)$ with $\{p,q,r\} = \{x, a_{n-2}, a_0\}$ has weight $1$ or $2$ from $\exitv(v)$; hence these six vertices are precisely the vertices at weight-$3$ distance from $\exitv(v)$.
+
+A $1$-cycle $C$ lies in $L(v)$ iff deleting $x$ from $C$ yields the cyclic order $(a_0, \mathrm{mid}, a_{n-2})$ (equivalently $(\mathrm{mid}, a_{n-2}, a_0)$), and lies in $L(u)$ iff deleting $r$ from $C$ yields the cyclic order $(\mathrm{mid}, p, q)$. We exhibit an explicit common $1$-cycle $C \in L(v) \cap L(u)$ in each of the five colliding cases:
+\begin{itemize}
+  \item $(p,q,r) = (a_{n-2}, a_0, x)$: take $C = (\mathrm{mid}, a_{n-2}, a_0, x)$ (in fact $L(u) = L(v)$).
+  \item $(p,q,r) = (x, a_{n-2}, a_0)$: take $C = (\mathrm{mid}, x, a_{n-2}, a_0)$. Deleting $x$ gives $(\mathrm{mid}, a_{n-2}, a_0)$, and deleting $a_0$ gives $(\mathrm{mid}, x, a_{n-2})$.
+  \item $(p,q,r) = (a_{n-2}, x, a_0)$: take $C = (\mathrm{mid}, a_{n-2}, x, a_0)$. Deleting $x$ gives $(\mathrm{mid}, a_{n-2}, a_0)$, and deleting $a_0$ gives $(\mathrm{mid}, a_{n-2}, x)$.
+  \item $(p,q,r) = (x, a_0, a_{n-2})$: take $C = (\mathrm{mid}, a_{n-2}, x, a_0)$. Deleting $x$ gives $(\mathrm{mid}, a_{n-2}, a_0)$, and deleting $a_{n-2}$ gives $(\mathrm{mid}, x, a_0)$.
+  \item $(p,q,r) = (a_0, x, a_{n-2})$: take $C = (\mathrm{mid}, a_{n-2}, a_0, x)$. Deleting $x$ gives $(\mathrm{mid}, a_{n-2}, a_0)$, and deleting $a_{n-2}$ gives $(\mathrm{mid}, a_0, x)$.
+\end{itemize}
+For the sixth permutation $(p,q,r) = (a_0, a_{n-2}, x)$, we have $\step_3(v) = (\mathrm{mid}, a_0, a_{n-2}, x)$. Both $L(v)$ and $L(\step_3(v))$ are defined by deleting $x$, yielding the cyclic orders $(a_0, \mathrm{mid}, a_{n-2})$ and $(\mathrm{mid}, a_0, a_{n-2})$, respectively; since $\mathrm{mid}$ has length $n-3 \ge 1$, these two cyclic orders are distinct, so $L(v) \cap L(\step_3(v)) = \emptyset$. Finally, $\step_3$ applies a cyclic left rotation of length $n-2$ to $(a_0, \mathrm{mid})$ while leaving $(a_{n-2}, x)$ invariant, whence $\step_3^{n-2}(v) = v$.
+\end{proof}
+
+\begin{corollary}[Intact-$2$-Loop Lower Bound]\label{cor:intact}
+Let $n \ge 4$ and let $W$ be a superpermutation of length $L$ whose induced Hamiltonian path $P$ has $K=0$ and $c=(n-2)!$ (all $2$-loops intact). Then any maximal chain of intact $2$-loops linked by weight-$3$ edges has length at most $n-2$. Consequently, $P$ contains at least $(n-3)! - 1$ edges of weight $\ge 4$, and
+\[
+  L \ge n! + (n-1)! + (n-2)! + (n-3)! + n - 4.
+\]
+\end{corollary}
+
+\begin{proof}
+Since the $(n-2)!$ intact $2$-loops are pairwise disjoint, any weight-$3$ edge between consecutive intact $2$-loops must follow $\step_3$ by Lemma~\ref{lem:3loop}. Because $\step_3^{n-2}(v) = v$ and $P$ is acyclic, each weight-$3$ chain contains at most $n-2$ intact $2$-loops. Thus the $(n-2)!$ intact $2$-loops split into at least $(n-2)!/(n-2) = (n-3)!$ chains, requiring at least $(n-3)! - 1$ edges of weight $\ge 4$. Substituting into~\eqref{eq:excess} gives $E(P) \ge (n-1)! + (n-2)! + (n-3)! - 3$, and therefore $L \ge n! + n - 1 + E(P) \ge n! + (n-1)! + (n-2)! + (n-3)! + n - 4$.
+\end{proof}
+
+\begin{remark}\label{rem:n7}
+For $n=7$, Corollary~\ref{cor:intact} gives the intact-$2$-loop lower bound $5907$, whereas superpermutations of length $5905$ are known~\cite{oeisA180632} (see Table~\ref{tab:bounds}). Thus no $7$-superpermutation of length $\le 5906$ (in particular, no optimal $7$-superpermutation) can have all $2$-loops intact: every such superpermutation must break at least one $1$-cycle ($K \ge 1$) or at least one $2$-loop ($c \ge (n-2)! + 1$).
+\end{remark}
+
+\section{Main Theorem and Formal Verification Remarks}
+
+\begin{theorem}\label{thm:main}
+For every integer $n \ge 5$, the minimum length $s(n)$ of a superpermutation on $n$ symbols satisfies
+\[
+  s(n) \ge n! + (n-1)! + (n-2)! + n - 2.
+\]
+\end{theorem}
+
+\begin{proof}
+Let $P$ be the Hamiltonian path in $G_n$ induced by the first occurrences of all permutations in a superpermutation $W$ of length $L$, with parameters $K, c$ as in~\eqref{eq:excess}. By Lemma~\ref{lem:forest}, $c + K \ge (n-2)!$, so whenever $K = 0$ we must have $c \ge (n-2)!$. Thus the following three cases are exhaustive:
+\begin{enumerate}
+  \item \textbf{$K \ge 1$ (at least one $1$-cycle broken):} By Lemma~\ref{lem:forest}~\eqref{eq:broken_strict}, $c + K \ge (n-2)! + 1$, so~\eqref{eq:excess} yields $E(P) \ge (n-1)! + (n-2)! - 1$.
+  \item \textbf{$K = 0$ and $c \ge (n-2)! + 1$ (at least one $2$-loop broken):} Immediately $c + K = c \ge (n-2)! + 1$, again giving $E(P) \ge (n-1)! + (n-2)! - 1$.
+  \item \textbf{$K = 0$ and $c = (n-2)!$ (all $2$-loops intact):} By Corollary~\ref{cor:intact}, $\sum_{w \ge 4}(w-3)b_w \ge (n-3)! - 1$. Since $n \ge 5$, we have $(n-3)! - 1 \ge 2! - 1 = 1$, so~\eqref{eq:excess} yields $E(P) \ge (n-1)! + (n-2)! - 1$.
+\end{enumerate}
+In all three cases, $L \ge n! + n - 1 + E(P) \ge n! + (n-1)! + (n-2)! + n - 2$.
+\end{proof}
+
+\begin{remark}[Lean~4 Verification Scope]
+The core algebraic identities and combinatorial lemmas of this note---specifically Lemma~\ref{lem:shift2} (\texttt{shift2\_eq\_step2\_shift1}), all five overlap witnesses and periodicity of Lemma~\ref{lem:3loop} (\texttt{w3\_overlap\_case1}--\texttt{5} and \texttt{step3\_monodromy\_closes}), the inductive forest bound and integer tightening of Lemma~\ref{lem:forest}, and the case synthesis of Theorem~\ref{thm:main}---have been machine-checked in Lean~4 (v4.37.1) with zero \texttt{sorry} and using only standard core axioms. A complete end-to-end formalization connecting raw strings over $[n]$ to the graph decomposition parameters $(c, K, q, e, b_w)$ via Mathlib's permutation and finite-graph libraries remains future work.
+\end{remark}
+
+\begin{thebibliography}{9}
+
+\bibitem{hpv2018}
+Anonymous 4chan Poster, R.~Houston, J.~Pantone, and V.~Vatter,
+\emph{A lower bound on the length of the shortest superpattern},
+OEIS A180632 note (October 25, 2018),
+\url{https://oeis.org/A180632/a180632.pdf}.
+
+\bibitem{engenvatter2021}
+M.~Engen and V.~Vatter,
+\emph{Containing all permutations},
+American Mathematical Monthly \textbf{128} (2021), no.~1, 4--24.
+
+\bibitem{houston2014}
+R.~Houston,
+\emph{Tackling the minimal superpermutation problem},
+preprint, \texttt{arXiv:1408.5108} (2014).
+
+\bibitem{johnston2013}
+N.~Johnston,
+\emph{Non-uniqueness of minimal superpermutations},
+Discrete Mathematics \textbf{313} (2013), no.~14, 1553--1557,
+\texttt{arXiv:1303.4150}.
+
+\bibitem{oeisA180632}
+OEIS Foundation Inc.,
+\emph{Sequence A180632: Length of shortest superpermutation on $n$ symbols},
+The On-Line Encyclopedia of Integer Sequences,
+\url{https://oeis.org/A180632}.
+
+\end{thebibliography}
+
+\end{document}
